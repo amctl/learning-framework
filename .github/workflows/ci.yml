@@ -47,7 +47,6 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "17"
-          cache: "gradle"
 
       - name: Cache JUnit Platform Console Standalone JAR
         id: cache-junit
