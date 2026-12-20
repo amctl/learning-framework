@@ -1,0 +1,47 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments & packaging
+.venv/
+venv/
+ENV/
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Test & coverage artifacts
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Java build outputs & temp runs
+*.class
+*.jar
+!**/junit-platform-console-standalone*.jar
+hs_err_pid*.log
+
+# Learning Framework runtime ledger & CI cache
+.lf/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.cache/
+
+# Local export snapshots (Phase 5)
+day0.json
+day21.json
+*-export-*.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
