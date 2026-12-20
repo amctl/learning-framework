@@ -1,0 +1,22 @@
+id: search-trees
+title: Binary Search Trees
+skill: bst-operations
+resources:
+  - url: https://example.com/bst-operations
+    why: Overview of BST search and insertion invariants
+    human_checked: false
+challenges:
+  - id: bst-search
+    type: code
+    xp: 100
+    core: true
+    tests_reviewed: false
+    hints:
+      - Compare target with root.val to decide whether to go left or right.
+  - id: bst-insert
+    type: code
+    xp: 100
+    core: false
+    tests_reviewed: false
+    hints:
+      - Return a new TreeNode when reaching a null child slot.

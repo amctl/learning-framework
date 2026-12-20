@@ -1,6 +1,6 @@
 import java.util.List;
 
-public class Inorder {
+class Inorder {
     public static class TreeNode {
         public final int val;
         public TreeNode left;

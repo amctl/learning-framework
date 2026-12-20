@@ -18,7 +18,7 @@ env:
   JUNIT_CACHE_DIR: ".cache/junit"
   JUNIT_STANDALONE_JAR: ".cache/junit/junit-platform-console-standalone-1.14.3.jar"
   # Replace with the 64-char hex SHA-256 from Maven Central's .sha256 sidecar file.
-  JUNIT_SHA256: "909a20a8b173aca348fb7c1bb6dc8d9b234d3095c5b52b81699d742e14a7f61a909a20a8b173aca348fb7c1bb6dc8d9b234d3095c5b52b81699d742e14a7f61a"
+  JUNIT_SHA256: "909a20a8b173aca348fb7c1bb6dc8d9b234d3095c5b52b81699d742e14a7f61a"
 
 jobs:
   test:

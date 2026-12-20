@@ -85,10 +85,10 @@ courses/<course-id>/
 
 ```bash
 # Environment & JUnit check
-lf doctor --min-jdk 17 --junit-jar "\$JUNIT_STANDALONE_JAR"
+lf doctor --min-jdk 17 --junit-jar "$JUNIT_STANDALONE_JAR"
 
 # Course validation
-lf validate courses/java-trees --junit-jar "\$JUNIT_STANDALONE_JAR" --offline
+lf validate courses/java-trees --junit-jar "$JUNIT_STANDALONE_JAR" --offline
 
 # Trust management & log audit
 lf trust courses/java-trees

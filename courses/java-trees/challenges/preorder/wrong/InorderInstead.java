@@ -1,7 +1,7 @@
 import java.util.ArrayList;
 import java.util.List;
 
-public class Inorder {
+class Preorder {
     public static class TreeNode {
         public final int val;
         public TreeNode left;
@@ -19,7 +19,7 @@ public class Inorder {
     }
 
     public static List<Integer> traversal(TreeNode root) {
-        // Bug: preorder (node, left, right) instead of inorder
+        // Bug: inorder (left, node, right) instead of preorder
         List<Integer> out = new ArrayList<>();
         dfs(root, out);
         return out;
@@ -29,8 +29,8 @@ public class Inorder {
         if (node == null) {
             return;
         }
-        out.add(node.val);
         dfs(node.left, out);
+        out.add(node.val);
         dfs(node.right, out);
     }
 }

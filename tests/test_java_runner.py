@@ -115,7 +115,11 @@ def test_timeout_kills_entire_process_tree(tmp_path: Path) -> None:
     time.sleep(0.2)
     if pid_file.exists():
         child_pid = int(pid_file.read_text().strip())
-        assert not psutil.pid_exists(child_pid)
+        if psutil.pid_exists(child_pid):
+            try:
+                assert psutil.Process(child_pid).status() == psutil.STATUS_ZOMBIE
+            except psutil.NoSuchProcess:
+                pass
 
 
 @pytest.mark.skipif(

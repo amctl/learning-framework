@@ -62,9 +62,8 @@ challenges/<challenge-id>/
 3. Run offline and live validation:
 
 ```bash
-lf validate courses/<course-id> --junit-jar "\$JUNIT_STANDALONE_JAR" --offline
+lf validate courses/<course-id> --junit-jar "$JUNIT_STANDALONE_JAR" --offline
 lf verify-log courses/<course-id>
-
 ```
 
 ---
@@ -92,12 +91,3 @@ PYTHONPATH=src pytest -v tests/
 1. Branch from `main` with a focused scope (e.g., `fix/ledger-hint-override` or `feat/inorder-challenge`).
 2. Include the exact `pytest` command and pass/fail summary in the PR description.
 3. If you modified `.github/workflows/ci.yml` or bumped `JUNIT_VERSION`, verify `JUNIT_SHA256` against Maven Central's `.sha256` sidecar.
-
-```
-
-<ElicitationsGroup message="Related repo docs you can add next:">
-  <Elicitation label="Add an MIT LICENSE file" query="Draft an MIT LICENSE file for Learning Framework v0.2."/>
-  <Elicitation label="Document lf-export/v0.2 schema" query="Write a concise schema reference and example payload for lf-export/v0.2 used by lf export and compare_exports.py."/>
-</ElicitationsGroup>
-
-```

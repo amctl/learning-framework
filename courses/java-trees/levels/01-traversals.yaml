@@ -14,3 +14,10 @@ challenges:
     hints:
       - Read the recursive definition of inorder before writing a loop.
       - The visit order is left, node, right.
+  - id: preorder
+    type: code
+    xp: 75
+    core: false
+    tests_reviewed: false
+    hints:
+      - Visit the current node before recursing into its children.
