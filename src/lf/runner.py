@@ -14,6 +14,7 @@ import psutil
 
 @dataclass(frozen=True)
 class TestCaseResult:
+    __test__ = False
     name: str
     classname: str
     status: str  # "passed" | "failed" | "error" | "skipped"

@@ -251,7 +251,6 @@ def test_rejects_wrong_solution_passing_tests(tmp_path: Path) -> None:
         for f in report.findings
     )
 
-
 def test_rejects_dead_404_resource_link(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -259,7 +258,7 @@ def test_rejects_dead_404_resource_link(
     base = _make_java_trees_fixture(tmp_path)
     course = _clone_fixture(base, tmp_path, "dead-404")
 
-    def fake_probe(_url: str, _timeout_s: float):
+    def fake_probe(_url: str, **_kwargs):
         return 404, None, None
 
     monkeypatch.setattr("lf.validator._probe_url_once", fake_probe)

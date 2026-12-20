@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -91,18 +92,19 @@ def compute_event_hash(
 
 
 class EventLog:
-    """Append-only SQLite event log with per-row SHA-256 chain hashes."""
-
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path.resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path))
-        self._conn.execute("PRAGMA journal_mode=WAL;")
-        self._conn.execute(SCHEMA_SQL)
-        self._conn.commit()
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute(SCHEMA_SQL)
+            self._conn.commit()
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
     def append(
         self,
@@ -115,7 +117,7 @@ class EventLog:
         ts_iso = ts.isoformat()
         payload_json = _canonical_json(payload)
 
-        with self._conn:
+        with self._lock, self._conn:
             row = self._conn.execute(
                 "SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1"
             ).fetchone()
@@ -142,13 +144,14 @@ class EventLog:
         )
 
     def read_all(self) -> list[EventRecord]:
-        rows = self._conn.execute(
-            """
-            SELECT seq, event_type, occurred_at, payload_json, prev_hash, event_hash
-            FROM events
-            ORDER BY seq ASC
-            """
-        ).fetchall()
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT seq, event_type, occurred_at, payload_json, prev_hash, event_hash
+                FROM events
+                ORDER BY seq ASC
+                """
+            ).fetchall()
         records: list[EventRecord] = []
         for seq, event_type, occurred_at, payload_json, prev_hash, event_hash in rows:
             records.append(
@@ -162,7 +165,6 @@ class EventLog:
                 )
             )
         return records
-
 
 def verify_event_log(events: list[EventRecord]) -> list[VerificationIssue]:
     """Hygiene check: reports the first divergent hash and any backwards timestamps."""
@@ -218,7 +220,7 @@ def project_course_state(
     events: list[EventRecord],
     *,
     course_id: str,
-    skills: dict[str, list[str]],  # skill_id -> requires list
+    skills: dict[str, list[str]],
     challenge_to_skill: dict[str, str],
     challenge_xp: dict[str, int],
     core_challenges_by_skill: dict[str, set[str]],
@@ -234,15 +236,16 @@ def project_course_state(
     xp_total = 0
     hint_opened_challenges: set[str] = set()
 
-    # Track per-skill spaced repetition state:
-    # step_index: 0..3 indexes REVIEW_INTERVALS_DAYS; None means graduated / not in queue
     skill_step: dict[str, int | None] = {}
     skill_due: dict[str, datetime | None] = {}
     skill_reason: dict[str, Literal["scheduled", "hint_override", "review_failed"]] = {}
+    skill_graduated: set[str] = set()
     skill_failed_badge: set[str] = set()
 
     for ev in events:
         p = ev.payload
+        ev_ts = ev.occurred_at.astimezone(timezone.utc)
+
         if ev.event_type == "course_trusted":
             if p.get("course_id") == course_id:
                 trusted = bool(p.get("trusted", True))
@@ -259,78 +262,60 @@ def project_course_state(
             first_pass = cid not in passed_challenges
             passed_challenges.add(cid)
 
-            # XP awarded on first pass only, and only if challenge tests are marked reviewed
             if first_pass and cid not in xp_awarded_challenges and cid in reviewed_challenges:
                 xp_total += int(challenge_xp.get(cid, 0))
                 xp_awarded_challenges.add(cid)
 
             skill_id = challenge_to_skill.get(cid)
-            if skill_id and skill_id not in skill_step:
-                # Initial scheduling after first pass of a challenge in this skill
-                if cid in hint_opened_challenges:
-                    skill_step[skill_id] = 0
-                    skill_due[skill_id] = ev.occurred_at + timedelta(days=1)
-                    skill_reason[skill_id] = "hint_override"
-                else:
-                    skill_step[skill_id] = 0
-                    skill_due[skill_id] = ev.occurred_at + timedelta(
-                        days=REVIEW_INTERVALS_DAYS[0]
-                    )
-                    skill_reason[skill_id] = "scheduled"
+            if skill_id and skill_id not in skill_step and skill_id not in skill_graduated:
+                skill_step[skill_id] = 0
+                skill_due[skill_id] = ev_ts + timedelta(days=1)
+                skill_reason[skill_id] = (
+                    "hint_override" if cid in hint_opened_challenges else "scheduled"
+                )
 
         elif ev.event_type == "review_passed":
             skill_id = str(p.get("skill_id", ""))
-            if not skill_id:
+            if not skill_id or skill_id in skill_graduated:
                 continue
             skill_failed_badge.discard(skill_id)
-            current_step = skill_step.get(skill_id, 0)
-            if current_step is None:
-                continue
 
             if skill_reason.get(skill_id) == "hint_override":
-                # Clean review completes the 1-day override and resumes normal sequence at step 0
-                next_step = 0
-                skill_step[skill_id] = next_step
-                skill_due[skill_id] = ev.occurred_at + timedelta(
-                    days=REVIEW_INTERVALS_DAYS[next_step]
-                )
+                # Clean review finishes the 1-day hint override and starts step 0 (1 day).
+                skill_step[skill_id] = 0
+                skill_due[skill_id] = ev_ts + timedelta(days=REVIEW_INTERVALS_DAYS[0])
                 skill_reason[skill_id] = "scheduled"
+                continue
+
+            current_step = skill_step.get(skill_id, 0)
+            next_step = (0 if current_step is None else current_step) + 1
+            if next_step >= len(REVIEW_INTERVALS_DAYS):
+                skill_step[skill_id] = None
+                skill_due[skill_id] = None
+                skill_graduated.add(skill_id)
             else:
-                next_step = current_step + 1
-                if next_step >= len(REVIEW_INTERVALS_DAYS):
-                    # Graduated after 21-day review
-                    skill_step[skill_id] = None
-                    skill_due[skill_id] = None
-                else:
-                    skill_step[skill_id] = next_step
-                    skill_due[skill_id] = ev.occurred_at + timedelta(
-                        days=REVIEW_INTERVALS_DAYS[next_step]
-                    )
-                    skill_reason[skill_id] = "scheduled"
+                skill_step[skill_id] = next_step
+                skill_due[skill_id] = ev_ts + timedelta(days=REVIEW_INTERVALS_DAYS[next_step])
+                skill_reason[skill_id] = "scheduled"
 
         elif ev.event_type == "review_failed":
             skill_id = str(p.get("skill_id", ""))
             if not skill_id:
                 continue
-            # Reset to 1 day and keep in queue; badge only (no re-locking in v0)
+            skill_graduated.discard(skill_id)
             skill_step[skill_id] = 0
-            skill_due[skill_id] = ev.occurred_at + timedelta(days=1)
+            skill_due[skill_id] = ev_ts + timedelta(days=1)
             skill_reason[skill_id] = "review_failed"
             skill_failed_badge.add(skill_id)
 
-    # Mastery gate: a skill unlocks when every core challenge in every prerequisite skill has passed
     unlocked_skills: set[str] = set()
     for skill_id, prereqs in skills.items():
-        prereqs_met = True
-        for req_id in prereqs:
-            req_core = core_challenges_by_skill.get(req_id, set())
-            if not req_core.issubset(passed_challenges):
-                prereqs_met = False
-                break
-        if prereqs_met:
+        if all(
+            core_challenges_by_skill.get(req_id, set()).issubset(passed_challenges)
+            for req_id in prereqs
+        ):
             unlocked_skills.add(skill_id)
 
-    # Overdue reviews collapse to at most one entry per skill
     due_reviews: list[ReviewItem] = []
     for skill_id, due_at in sorted(skill_due.items()):
         step = skill_step.get(skill_id)
@@ -355,7 +340,6 @@ def project_course_state(
         due_reviews=due_reviews,
         skill_badges=badges,
     )
-
 
 def format_verify_log_report(issues: list[VerificationIssue]) -> tuple[int, str]:
     """CLI-friendly output for `lf verify-log`."""

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from lf.ledger import EventLog, project_course_state, verify_event_log
+from lf.ledger import EventLog, ReviewItem, project_course_state, verify_event_log
 from lf.runner import JavaRunner, RunResult
 from lf.schema import ChallengeSpec, LoadedCourse
 
@@ -44,6 +46,18 @@ class ReviewOutcomeRequest(BaseModel):
 
 class TrustRequiredError(Exception):
     """Raised when an execution/review route is called on an untrusted course."""
+
+
+def _serialize_reviews(items: list[ReviewItem]) -> list[dict[str, Any]]:
+    return [
+        {
+            "skill_id": item.skill_id,
+            "due_at": item.due_at.isoformat(),
+            "step_index": item.step_index,
+            "reason": item.reason,
+        }
+        for item in items
+    ]
 
 
 def _build_course_metadata(course: LoadedCourse) -> tuple[
@@ -161,6 +175,13 @@ def create_router(get_ctx: Callable[[Request], RuntimeContext]) -> APIRouter:
         _, _, _, _, reviewed, _ = _build_course_metadata(ctx.course)
         issues = verify_event_log(events)
 
+        opened_counts: dict[str, int] = {}
+        for ev in events:
+            if ev.event_type == "hint_opened":
+                cid = str(ev.payload.get("challenge_id", ""))
+                if cid:
+                    opened_counts[cid] = opened_counts.get(cid, 0) + 1
+
         levels_payload = []
         for rel_path, level in ctx.course.levels.items():
             unlocked = level.skill in proj.unlocked_skills
@@ -188,24 +209,12 @@ def create_router(get_ctx: Callable[[Request], RuntimeContext]) -> APIRouter:
                             "tests_reviewed": ch.tests_reviewed,
                             "passed": ch.id in proj.passed_challenges,
                             "hints_total": len(ch.hints or []),
-                            "hints_opened": 0,  # populated below if needed
+                            "hints_opened": opened_counts.get(ch.id, 0),
                         }
                         for ch in level.challenges
                     ],
                 }
             )
-
-        # Count hints opened per challenge from event log
-        opened_counts: dict[str, int] = {}
-        for ev in events:
-            if ev.event_type == "hint_opened":
-                cid = str(ev.payload.get("challenge_id", ""))
-                if cid:
-                    opened_counts[cid] = opened_counts.get(cid, 0) + 1
-
-        for lvl in levels_payload:
-            for ch_item in lvl["challenges"]:
-                ch_item["hints_opened"] = opened_counts.get(ch_item["id"], 0)
 
         return {
             "course_id": ctx.course.course.id,
@@ -322,12 +331,9 @@ def create_router(get_ctx: Callable[[Request], RuntimeContext]) -> APIRouter:
         if not test_file.is_file():
             raise HTTPException(status_code=500, detail="Missing SolutionTest.java")
 
-        # Write candidate submission only inside a temp staging dir, never mutating course files
         safe_name = Path(body.source_filename).name
         if not safe_name.endswith(".java"):
             raise HTTPException(status_code=400, detail="source_filename must end with .java")
-
-        import tempfile
 
         now = ctx.clock().astimezone(timezone.utc)
         ctx.event_log.append(
@@ -399,15 +405,7 @@ def create_router(get_ctx: Callable[[Request], RuntimeContext]) -> APIRouter:
         proj, _, _ = _project_now(ctx)
         return {
             "trusted": proj.trusted,
-            "due_reviews": [
-                {
-                    "skill_id": item.skill_id,
-                    "due_at": item.due_at.isoformat(),
-                    "step_index": item.step_index,
-                    "reason": item.reason,
-                }
-                for item in proj.due_reviews
-            ],
+            "due_reviews": _serialize_reviews(proj.due_reviews),
             "badges": proj.skill_badges,
         }
 
@@ -432,8 +430,8 @@ def create_router(get_ctx: Callable[[Request], RuntimeContext]) -> APIRouter:
         return {
             "skill_id": body.skill_id,
             "passed": body.passed,
-            "xp_awarded": 0,  # Reviews never award XP
-            "due_reviews": [item.__dict__ for item in proj.due_reviews],
+            "xp_awarded": 0,
+            "due_reviews": _serialize_reviews(proj.due_reviews),
             "badges": proj.skill_badges,
         }
 
@@ -445,8 +443,6 @@ def create_app(get_ctx: Callable[[Request], RuntimeContext]) -> FastAPI:
 
     @app.exception_handler(TrustRequiredError)
     async def handle_trust_required(_: Request, exc: TrustRequiredError):
-        from fastapi.responses import JSONResponse
-
         return JSONResponse(
             status_code=status.HTTP_423_LOCKED,
             content={
