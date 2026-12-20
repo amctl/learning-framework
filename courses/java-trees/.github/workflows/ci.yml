@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUNIT_VERSION: "1.14.3"
+  JUNIT_CACHE_DIR: ".cache/junit"
+  JUNIT_STANDALONE_JAR: ".cache/junit/junit-platform-console-standalone-1.14.3.jar"
+  # Replace with the 64-char hex SHA-256 from Maven Central's .sha256 sidecar file.
+  JUNIT_SHA256: "909a20a8b173aca348fb7c1bb6dc8d9b234d3095c5b52b81699d742e14a7f61a909a20a8b173aca348fb7c1bb6dc8d9b234d3095c5b52b81699d742e14a7f61a"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+          cache: "gradle"
+
+      - name: Cache JUnit Platform Console Standalone JAR
+        id: cache-junit
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.JUNIT_CACHE_DIR }}
+          key: junit-console-standalone-${{ env.JUNIT_VERSION }}-${{ env.JUNIT_SHA256 }}-${{ runner.os }}
+
+      - name: Download JUnit Platform Console Standalone JAR
+        if: steps.cache-junit.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${JUNIT_CACHE_DIR}"
+          curl -fsSL \
+            "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/${JUNIT_VERSION}/junit-platform-console-standalone-${JUNIT_VERSION}.jar" \
+            -o "${JUNIT_STANDALONE_JAR}"
+
+      - name: Verify JUnit JAR SHA-256 and integrity
+        run: |
+          set -euo pipefail
+          expected="$(printf '%s' "${JUNIT_SHA256}" | tr '[:upper:]' '[:lower:]')"
+          if ! printf '%s' "${expected}" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "FAIL: JUNIT_SHA256 must be set to a 64-character hex digest." >&2
+            exit 1
+          fi
+          test -s "${JUNIT_STANDALONE_JAR}"
+          echo "${expected}  ${JUNIT_STANDALONE_JAR}" | sha256sum -c -
+          jar tf "${JUNIT_STANDALONE_JAR}" | grep -q "org/junit/platform/console/ConsoleLauncher.class"
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify CLI and JDK environment
+        run: |
+          lf --help
+          lf doctor --min-jdk 17 --junit-jar "${JUNIT_STANDALONE_JAR}"
+
+      - name: Run pytest suite
+        env:
+          PYTHONPATH: src
+          JUNIT_STANDALONE_JAR: ${{ github.workspace }}/${{ env.JUNIT_STANDALONE_JAR }}
+        run: pytest -v tests/

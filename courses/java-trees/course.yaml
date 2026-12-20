@@ -1,0 +1,15 @@
+id: java-trees
+title: Java Trees
+language: java
+jdk: 17
+skills:
+  - id: tree-traversal
+    title: Tree traversal
+    requires: []
+  - id: bst-operations
+    title: BST operations
+    requires:
+      - tree-traversal
+levels:
+  - levels/01-traversals.yaml
+  - levels/02-search-trees.yaml

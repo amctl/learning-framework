@@ -1,0 +1,16 @@
+id: traversals
+title: Tree traversals
+skill: tree-traversal
+resources:
+  - url: https://example.com/traversals
+    why: Short visual walkthrough
+    human_checked: false
+challenges:
+  - id: inorder
+    type: code
+    xp: 100
+    core: true
+    tests_reviewed: false
+    hints:
+      - Read the recursive definition of inorder before writing a loop.
+      - The visit order is left, node, right.
